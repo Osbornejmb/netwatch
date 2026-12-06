@@ -36,7 +36,7 @@ jobs:
           if ($LASTEXITCODE -eq 0) { exit 0 }
           'build=true' >> $env:GITHUB_OUTPUT
           exit 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: steps.release.outputs.build == 'true'
         with:
           node-version: 22
@@ -89,7 +89,7 @@ jobs:
           grep -q '"version": "0.2.5"' package.json || exit 0
           if gh release view v0.2.5 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
           echo build=true >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: steps.release.outputs.build == 'true'
         with:
           node-version: 22
