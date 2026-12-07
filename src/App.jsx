@@ -24,7 +24,7 @@ import { tidyLayout, radialLayout } from './radial'
 import { mapCard, mapEdgeTypes } from './nodes/MapEdge'
 import { nextFreePosition } from './nodes/placement'
 
-import { readTopology, writeTopology, validateTopology } from './topology'
+import { MAX_TOPOLOGY_BYTES, readTopology, serializeTopology, writeTopology, validateTopology } from './topology'
 import UplinkControls from './UplinkControls'
 
 const viewFromHash = (hash) =>
@@ -127,7 +127,8 @@ export default function App({ viewer = false, remote = false, accessControls }) 
     if (preview) return next
     try {
       writeTopology(localStorage, next)
-    } catch {
+    } catch (error) {
+      if (error instanceof RangeError) throw error
       throw Error('Could not save the draft map. Check browser storage and try again.')
     }
     setNodes(next.nodes)
@@ -147,10 +148,12 @@ export default function App({ viewer = false, remote = false, accessControls }) 
     try {
       writeTopology(localStorage, { nodes, edges, groups, roots })
       setStorageError('')
-    } catch {
+    } catch (error) {
       setBackupNotice('')
       setStorageError(
-        'Map could not be saved. Autosave is paused. Export the current map to keep a backup, then retry saving.',
+        error instanceof RangeError
+          ? error.message
+          : 'Map could not be saved. Autosave is paused. Export the current map to keep a backup, then retry saving.',
       )
       setAutosavePaused(true)
     }
@@ -164,11 +167,14 @@ export default function App({ viewer = false, remote = false, accessControls }) 
     setImportError('')
     setBackupNotice('')
     try {
-      if (file.size > 5 * 1024 * 1024) throw new Error('Choose a JSON file smaller than 5 MB.')
+      if (file.size > MAX_TOPOLOGY_BYTES) throw new Error('Choose a map file up to 5 MiB.')
       const topology = validateTopology(JSON.parse(await file.text()))
+      serializeTopology(topology)
       setPendingAction({ kind: 'import', topology })
     } catch (error) {
-      setImportError('Import failed: choose a valid NetWatch map file smaller than 5 MB.')
+      setImportError(
+        `Import failed. ${error instanceof SyntaxError ? 'Choose a valid NetWatch JSON map.' : error.message}`,
+      )
     } finally {
       setImportBusy(false)
     }
@@ -347,15 +353,12 @@ export default function App({ viewer = false, remote = false, accessControls }) 
   }
 
   const exportTopology = () => {
-    download(
-      JSON.stringify(
-        { exportedAt: new Date().toISOString(), ...validateTopology({ nodes, edges, groups, roots }) },
-        null,
-        2,
-      ),
-      'netwatch-topology.json',
-      'application/json',
-    )
+    try {
+      const map = serializeTopology(validateTopology({ nodes, edges, groups, roots }))
+      download(map, 'netwatch-topology.json', 'application/json')
+    } catch (error) {
+      setImportError(`Download failed. ${error.message}`)
+    }
   }
   const downloadOriginal = () => {
     if (typeof recovery?.raw === 'string')
@@ -369,8 +372,12 @@ export default function App({ viewer = false, remote = false, accessControls }) 
       setAutosavePaused(false)
       setRecovery(null)
       setBackupNotice('Map saved. Autosave is active.')
-    } catch {
-      setStorageError('Map could not be saved. Autosave is paused. Export the current map to keep a backup.')
+    } catch (error) {
+      setStorageError(
+        error instanceof RangeError
+          ? error.message
+          : 'Map could not be saved. Autosave is paused. Export the current map to keep a backup.',
+      )
       setAutosavePaused(true)
     }
   }
@@ -454,7 +461,7 @@ export default function App({ viewer = false, remote = false, accessControls }) 
             <section className="backup-recovery" aria-label="Map backup and recovery">
               <details open={storageError || importError ? true : undefined}>
                 <summary aria-label="Map backup and recovery">
-                  Backups{storageError ? ' · Needs attention' : importError ? ' · Import failed' : ''}
+                  Backups{storageError || importError ? ' · Needs attention' : ''}
                 </summary>
                 <div className="backup-panel">
                   {storageError && (

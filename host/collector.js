@@ -16,7 +16,7 @@ export function createCollector(
     active,
     controller,
     stopped = false
-  let states = new Map()
+  const states = new Map()
   let revision = null
   let cursor = 0
   const info = {
@@ -92,13 +92,16 @@ export function createCollector(
   async function cycle() {
     const started = now()
     const inventory = store.read()
-    // Reset streaks on any inventory revision: re-authorization/address changes
-    // cannot inherit evidence from an earlier authorization, even off -> on.
+    const nodes = inventory.topology.nodes.filter((node) => authorized(inventory, node))
+    // Preserve confirmed status across map edits, but never carry a partial streak across a revision.
     if (revision !== inventory.revision) {
-      states = new Map()
+      const enabledIds = new Set(nodes.map((node) => node.id))
+      for (const [id, state] of states) {
+        if (!enabledIds.has(id) || store.latestReachabilityStatus(id) !== state.status) states.delete(id)
+        else states.set(id, { status: state.status, failures: 0, successes: 0 })
+      }
       revision = inventory.revision
     }
-    const nodes = inventory.topology.nodes.filter((node) => authorized(inventory, node))
     info.enabledDevices = nodes.length
     info.completedChecks = 0
     info.errors = 0
@@ -109,12 +112,14 @@ export function createCollector(
       info.lastSeenAt = stamp()
       return
     }
+    const signal = controller.signal
+    // Helper compilation has its own deadline, before starting any per-probe timers.
+    await runner.prepare?.().catch(() => {})
     const ordered = [...nodes.slice(cursor % nodes.length), ...nodes.slice(0, cursor % nodes.length)]
     cursor = (cursor + policy.concurrency) % nodes.length
     info.state = 'running'
     info.ready = true
     let next = 0
-    const signal = controller.signal
     async function worker() {
       while (!signal.aborted && next < ordered.length) {
         const node = ordered[next++]
@@ -156,6 +161,7 @@ export function createCollector(
     const workers = await Promise.allSettled(
       Array.from({ length: Math.min(policy.concurrency, nodes.length) }, () =>
         worker().catch((error) => {
+          if (signal.aborted && error.message === 'cancelled') return
           controller.abort()
           throw error
         }),
@@ -165,7 +171,6 @@ export function createCollector(
     if (failed) throw failed.reason
     if (signal.aborted) {
       if (!stopped) {
-        states = new Map()
         info.state = 'starting'
         info.ready = false
         info.diagnostics = [{ code: 'inventory_changed', at: stamp() }]

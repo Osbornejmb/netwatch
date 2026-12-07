@@ -29,7 +29,7 @@ One host owns the database and runs bounded optional ICMP and SNMPv3 workers. Th
 
 Implemented API routes: GET /api/v1/health, GET/PUT /api/v1/topology, GET /api/v1/snapshot and paginated GET /api/v1/devices/:id/checks. The production host serves the compiled UI on the same origin, enforces Host/Origin/write intent, and binds to 127.0.0.1:4317 by default. LAN sharing adds listeners only on private IPv4 interfaces and refreshes them every 60 seconds. There is no observation-write route. See HOST-API.md for exact shapes, revision conflict rules and retention.
 
-Topology JSON: schemaVersion 1, nodes[{id,type,position:{x,y},data:{label,ip,description}}], edges[{id,source,target,label,sourceHandle,targetHandle}]. Node IDs and link IDs are unique within their collections. Links reference existing distinct nodes. Limits: 2,000 nodes, 10,000 links, 5 MB import. This version has no credentials or monitoring results. Reject unsupported future schema versions rather than silently migrating them.
+Topology JSON: schemaVersion 1, nodes[{id,type,position:{x,y},data:{label,ip,description}}], edges[{id,source,target,label,sourceHandle,targetHandle}]. Node IDs and link IDs are unique within their collections. Links reference existing distinct nodes. Maps support up to 2,000 nodes, 10,000 links, and 5 MiB of UTF-8 JSON. The 7 MiB HTTP request ceiling also accommodates inventory settings. This version has no credentials or monitoring results. Reject unsupported future schema versions rather than silently migrating them.
 
 ## Trust and data boundaries
 

@@ -1,7 +1,7 @@
 import { hostFetch } from './auth.js'
 import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from 'react'
 import useModal from './useModal'
-import { validateTopology } from './topology'
+import { serializeTopology, validateTopology } from './topology'
 import { refreshLocalWriteToken, writeHeaders } from './monitoring.js'
 
 async function request(method = 'GET', body, remote) {
@@ -132,6 +132,7 @@ export default forwardRef(function HostStorage(
   const preview = (kind, saved = host, settingsOverride = monitoring) => {
     try {
       const topology = validateTopology(kind === 'load' ? saved.topology : { nodes, edges, groups, roots })
+      if (kind !== 'load') serializeTopology(topology)
       const unchanged = new Map(saved.topology.nodes.map((n) => [n.id, n]))
       const settings = Object.fromEntries(
         topology.nodes.map((n) => [

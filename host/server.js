@@ -26,7 +26,7 @@ function readBody(req) {
       if (bytes > MAX_BODY) {
         req.pause()
         chunks.length = 0
-        reject(invalid('Payload exceeds 5 MB.', 413))
+        reject(invalid('Request exceeds 7 MiB.', 413))
         return
       }
       chunks.push(chunk)
