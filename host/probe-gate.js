@@ -1,7 +1,7 @@
 // One host-wide permit keeps ICMP monitoring and discovery inside the same worker cap.
 export function createProbeGate(limit = 8) {
-  let active = 0,
-    queue = []
+  let active = 0
+  const queue = []
   return async function run(task, signal) {
     if (signal?.aborted) throw Error('cancelled')
     if (active >= limit)
@@ -9,7 +9,7 @@ export function createProbeGate(limit = 8) {
         const item = { resolve, reject }
         queue.push(item)
         const cancel = () => {
-          queue = queue.filter((x) => x !== item)
+          queue.splice(queue.indexOf(item), 1)
           reject(Error('cancelled'))
         }
         signal?.addEventListener('abort', cancel, { once: true })
@@ -18,13 +18,14 @@ export function createProbeGate(limit = 8) {
           resolve()
         }
       })
-    if (signal?.aborted) throw Error('cancelled')
-    active++
+    else active++
     try {
+      if (signal?.aborted) throw Error('cancelled')
       return await task()
     } finally {
-      active--
-      queue.shift()?.resolve()
+      const next = queue.shift()
+      if (next) next.resolve()
+      else active--
     }
   }
 }

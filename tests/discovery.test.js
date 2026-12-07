@@ -39,6 +39,21 @@ test('probe gate serializes monitoring and discovery tasks and releases permits 
  const tasks=[1,2,3].map(()=>gate(async()=>{active++;peak=Math.max(peak,active);await new Promise(r=>setTimeout(r,4));active--}))
  await Promise.all(tasks);assert.equal(peak,1)
 })
+test('cancelling a handed-off permit wakes the next queued probe', async () => {
+ const gate=createProbeGate(1)
+ const controller=new AbortController()
+ let release
+ const active=gate(()=>new Promise(resolve=>{release=resolve}))
+ const cancelled=assert.rejects(gate(()=>assert.fail('aborted work ran'),controller.signal),/cancelled/)
+ let started=false
+ const next=gate(()=>{started=true})
+ release()
+ queueMicrotask(()=>controller.abort())
+ await Promise.all([active,cancelled])
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(started,true)
+ await next
+})
 test('scan snapshot exposes an in-progress phase and clears it at completion',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'nw-discovery-progress-')),store=openStore(join(dir,'db'));t.after(()=>{store.close();rmSync(dir,{recursive:true,force:true})})
  let release;const collector=createDiscovery(store,{enabled:true,platform:'win32',interfaces:()=>({a:[{family:'IPv4',address:'192.168.1.2',netmask:'255.255.255.0'}]}),runner:()=>new Promise(resolve=>{release=()=>resolve('')})})

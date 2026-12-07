@@ -100,6 +100,41 @@ test('inventory revisions cancel in-flight authorization and discard obsolete re
  const running=c.runOnce();await waiting;input.topology.nodes[0].data.ip='192.0.2.99';store.write(input,1);release(up);await running
  assert.equal(store.history('d0').checks.length,0);assert.equal(c.snapshot().state,'starting');assert.equal(c.snapshot().diagnostics[0].code,'inventory_changed');await c.stop()
 })
+test('a map edit preserves confirmed reachability while a changed address starts fresh', async t => {
+ const {store,input}=setup(t)
+ const c=collector(store,async()=>down)
+ t.after(()=>c.stop())
+ await c.runOnce()
+ await c.runOnce()
+ input.topology.nodes[0].data.label='Renamed'
+ store.write(input,1)
+ await c.runOnce()
+ assert.equal(store.snapshot().observations[0].status,'down')
+ assert.equal(store.snapshot().activeIncidents.length,1)
+ input.topology.nodes[0].data.ip='192.0.2.99'
+ store.write(input,2)
+ await c.runOnce()
+ assert.equal(store.snapshot().observations[0].status,'unknown')
+ assert.equal(store.snapshot().activeIncidents.length,0)
+})
+test('cold Windows helper preparation does not spend a probe deadline', async t => {
+ const {store}=setup(t)
+ let prepared
+ const preparing=new Promise(resolve=>{prepared=resolve})
+ const runner=createWindowsProbe({
+  platform:'win32',
+  prepare:()=>preparing,
+  execute:(_,args,options,callback)=>callback(null,JSON.stringify(up)),
+ })
+ const c=collector(store,runner,{policy:{...ICMP_POLICY,processTimeoutMs:10}})
+ t.after(()=>c.stop())
+ const running=c.runOnce()
+ await new Promise(resolve=>setTimeout(resolve,30))
+ prepared('test.exe')
+ await running
+ assert.equal(store.snapshot().observations[0].status,'up')
+ assert.equal(c.snapshot().errors,0)
+})
 test('hard runner timeout is a collector error; shutdown cancels active workers and queued probes',async t=>{
  const {store}=setup(t,20);let calls=0,aborted=0
  const runner=async(_, {signal})=>{calls++;signal.addEventListener('abort',()=>aborted++,{once:true});return new Promise(()=>{})}

@@ -2,7 +2,7 @@ import { isInfrastructure } from '../src/device-types.js'
 import { createDynamics } from './dynamics.js'
 import { normalizeLinkEvidence, qualityRates, qualityThresholds } from './link-evidence.js'
 import { DatabaseSync } from 'node:sqlite'
-import { validateTopology } from '../src/topology.js'
+import { MAX_TOPOLOGY_BYTES, serializeTopology, validateTopology } from '../src/topology.js'
 import { INTERFACE_POLICY, validateInterfaces, interfaceRates } from './interfaces.js'
 import { randomUUID } from 'node:crypto'
 import { normalizeAddress } from '../src/inventory.js'
@@ -42,7 +42,8 @@ export const HISTORY_MAX_ROWS = 1_000_000
 const RETENTION_MS = 30 * 86400000
 const LATEST_INDEX = 'CREATE INDEX IF NOT EXISTS checks_device_latest ON checks(device_id,checked_at DESC,seq DESC)'
 
-export const MAX_BODY = 5 * 1024 * 1024
+// Leave room for authorization settings keyed by up to 2,000 device IDs.
+export const MAX_BODY = MAX_TOPOLOGY_BYTES + 2 * 1024 * 1024
 export function invalid(message, status = 400) {
   return Object.assign(new Error(message), { status })
 }
@@ -352,6 +353,11 @@ export function openStore(
   const cleanup = () => transaction(prune)
   const write = (input, revision, hook) => {
     const clean = inventory(input)
+    try {
+      serializeTopology(clean.topology)
+    } catch (error) {
+      throw invalid(error.message, 413)
+    }
     if (!Number.isSafeInteger(revision) || revision < 0) throw invalid('A nonnegative baseRevision is required.')
     return transaction(() => {
       const previous = readState()
@@ -400,6 +406,7 @@ export function openStore(
   return {
     read: () => structuredClone(readState()),
     revision,
+    latestReachabilityStatus: (id) => latestCheck.get(id)?.status,
     recordTopologyHints(edges) {
       const timestamp = now()
       const upsert = db.prepare(

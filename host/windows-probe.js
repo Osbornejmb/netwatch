@@ -38,6 +38,18 @@ export function createWindowsProbe({
   let preparation,
     retryAfter = 0
   const children = new Set()
+  function prepareHelper() {
+    if (!preparation || Date.now() >= retryAfter) {
+      retryAfter = Infinity
+      preparation = Promise.resolve()
+        .then(() => prepare())
+        .catch((error) => {
+          retryAfter = Date.now() + ICMP_POLICY.intervalMs
+          throw error
+        })
+    }
+    return preparation
+  }
   const probe = async (target, { signal } = {}) => {
     if (platform !== 'win32') return { outcome: 'error', code: 'unsupported_platform' }
     let address
@@ -49,17 +61,8 @@ export function createWindowsProbe({
     }
     if (signal?.aborted) return { outcome: 'error', code: 'cancelled' }
     let executable
-    if (!preparation || Date.now() >= retryAfter) {
-      retryAfter = Infinity
-      preparation = Promise.resolve()
-        .then(() => prepare())
-        .catch((error) => {
-          retryAfter = Date.now() + ICMP_POLICY.intervalMs
-          throw error
-        })
-    }
     try {
-      executable = await preparation
+      executable = await prepareHelper()
     } catch {
       return { outcome: 'error', code: 'helper_unavailable' }
     }
@@ -95,6 +98,7 @@ export function createWindowsProbe({
       }
     })
   }
+  probe.prepare = prepareHelper
   // Abort callbacks can precede process exit; drain before releasing the host lock.
   probe.stop = async () => {
     await preparation?.catch(() => {})

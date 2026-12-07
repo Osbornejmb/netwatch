@@ -3,6 +3,14 @@ import { normalizeAddress } from './inventory.js'
 import { connectionKey, physicalConnectionKey } from './connections.js'
 
 export const STORAGE_KEY = 'netwatch-topology-v1'
+export const MAX_TOPOLOGY_BYTES = 5 * 1024 * 1024
+
+export function serializeTopology(topology) {
+  const json = JSON.stringify(topology)
+  if (new TextEncoder().encode(json).byteLength > MAX_TOPOLOGY_BYTES)
+    throw new RangeError('The map exceeds 5 MiB. Shorten descriptions and link labels or remove unused items.')
+  return json
+}
 
 export function validateTopology(value) {
   if (value?.schemaVersion !== undefined && ![1, 2].includes(value.schemaVersion))
@@ -218,5 +226,5 @@ export function readTopology(storage, fallback) {
 }
 
 export function writeTopology(storage, topology) {
-  storage.setItem(STORAGE_KEY, JSON.stringify(validateTopology(topology)))
+  storage.setItem(STORAGE_KEY, serializeTopology(validateTopology(topology)))
 }

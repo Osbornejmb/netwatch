@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { validateTopology, readTopology, writeTopology, STORAGE_KEY } from '../src/topology.js'
+import { validateTopology, readTopology, writeTopology, serializeTopology, MAX_TOPOLOGY_BYTES, STORAGE_KEY } from '../src/topology.js'
 
 const topology = () => ({ nodes: ['a', 'b'].map(id => ({ id, type: 'router', position: { x: 0, y: 1 }, data: { label: id } })), edges: [{ id: 'ab', source: 'a', target: 'b' }] })
 
@@ -39,6 +39,22 @@ test('accepts legacy exports and rejects future schemas and size limits', () => 
   assert.equal(validateTopology(topology()).schemaVersion, 1)
   assert.throws(() => validateTopology({ ...topology(), schemaVersion: 3 }), /schema/)
   assert.throws(() => validateTopology({ nodes: Array(2001).fill(null), edges: [] }), /2,000/)
+})
+
+test('UTF-8 map size is shared by compact export and draft storage', () => {
+  const nodes = Array.from({ length: 2000 }, (_, i) => ({
+    ...topology().nodes[0], id: String(i), data: { label: 'Server', description: '界'.repeat(500) },
+  }))
+  const edges = Array.from({ length: 10000 }, (_, i) => ({
+    id: String(i), source: '0', target: '1', label: '界'.repeat(100),
+  }))
+  const oversized = validateTopology({ nodes, edges })
+  assert.ok(JSON.stringify(oversized).length < MAX_TOPOLOGY_BYTES)
+  assert.throws(() => writeTopology({ setItem: () => assert.fail('overwrote draft') }, oversized), /5 MiB/)
+  const map = validateTopology({ nodes, edges: edges.slice(0, 4500) })
+  const exported = serializeTopology(map)
+  assert.ok(Buffer.byteLength(exported) <= MAX_TOPOLOGY_BYTES)
+  assert.deepEqual(validateTopology(JSON.parse(exported)), map)
 })
 
 
